@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UNCANEVALLEY — The Cursed Valley</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Creepster&family=Share+Tech+Mono&display=swap');
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#030506;color:#ddd;font-family:'Share Tech Mono',monospace}
+#game{position:fixed;inset:0;display:block}#menu{position:fixed;inset:0;z-index:4;background:linear-gradient(90deg,rgba(0,0,0,.92),rgba(0,0,0,.5) 48%,rgba(0,0,0,.15)),linear-gradient(0deg,#030506 0%,transparent 25%),url('assets/title-scene.png') center/cover}
+.panel{position:absolute;left:5vw;top:8vh;width:min(430px,88vw)}h1{font:clamp(54px,8vw,100px) 'Creepster',cursive;letter-spacing:2px;margin:0 0 8px;text-shadow:0 4px 20px #000;color:#ddd}.red{color:#a5161b;letter-spacing:4px;margin:12px 0 20px}.desc{line-height:1.8;color:#b8b8b8;max-width:360px}.btn{display:block;width:240px;padding:15px 20px;margin:24px 0 10px;background:#280607;border:1px solid #a5161b;color:#eee;font:20px 'Share Tech Mono';cursor:pointer}.btn:hover{background:#5b090d}.smallbtn{background:none;border:0;color:#bbb;display:block;padding:10px 0;font:16px 'Share Tech Mono';cursor:pointer}.smallbtn:hover{color:white}.warning{border:1px solid #555;padding:12px;width:240px;margin-top:22px;color:#999;font-size:12px;line-height:1.6}
+#hud{position:fixed;inset:0;z-index:2;pointer-events:none;display:none}.top{position:absolute;top:18px;left:20px;right:20px;display:flex;justify-content:space-between;color:#ddd;text-shadow:0 2px 5px #000}.objective{position:absolute;top:60px;left:20px;color:#ccc}.cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:22px;color:#ddd}.bottom{position:absolute;bottom:22px;left:20px;color:#aaa}.toast{position:absolute;bottom:70px;left:50%;transform:translateX(-50%);color:#eee;background:#080a0be0;padding:12px 20px;border:1px solid #555;opacity:0;transition:opacity .25s}.overlay{position:fixed;inset:0;background:#000d;z-index:5;display:none;align-items:center;justify-content:center;text-align:center;padding:25px}.box{max-width:500px}.box h2{font:48px 'Creepster';color:#ddd}.box p{line-height:1.8;color:#aaa}.box button{margin:12px auto}.hint{color:#777;font-size:12px}
+#share{position:fixed;right:20px;top:18px;z-index:6;background:#111c;border:1px solid #555;color:#ddd;padding:10px 14px;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="menu"><div class="panel">
+<h1>UNCANEVALLEY</h1><div class="red">THE CURSED VALLEY AWAITS</div>
+<div class="desc">You wake up in an abandoned Japanese village.<br>Something is wrong. The fog is alive.<br>Find the three warding charms. Don't let it find you.</div>
+<button class="btn" id="start">ENTER THE VALLEY</button>
+<button class="smallbtn" id="how">HOW TO PLAY</button>
+<button class="smallbtn" id="credits">CREDITS</button>
+<div class="warning">⚠ WARNING<br>This game contains sudden scares, eerie sounds and unsettling imagery. Play with care.</div>
+</div></div>
+<button id="share">↗ SHARE</button>
+<div id="hud"><div class="top"><span>UNCANEVALLEY / NIGHT 01</span><span id="count">CHARMS: 0 / 3</span></div><div class="objective">Find the three warding charms.</div><div class="cross">+</div><div class="bottom">WASD MOVE · MOUSE LOOK · E INTERACT · ESC RELEASE MOUSE</div><div class="toast" id="toast"></div></div>
+<div class="overlay" id="modal"><div class="box"><h2 id="modalTitle">HOW TO PLAY</h2><p id="modalText">WASD to move. Move your mouse to look around. Find the three glowing charms hidden around the village. Press E near a charm. Avoid the figure in the fog. Reach the shrine after collecting all three.</p><button class="btn" id="close">CLOSE</button><div class="hint">Tip: the fog hides more than the path.</div></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const canvas=document.querySelector('#game');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x080d12);scene.fog=new THREE.FogExp2(0x101820,.035);
+const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.1,180);camera.position.set(0,1.7,10);
+const clock=new THREE.Clock();let yaw=0,pitch=0,playing=false,got=0,ended=false,scareCooldown=0;
+const mat=(c,r=.9)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const groundMat=mat(0x202725),wood=mat(0x171817),roof=mat(0x090d10),stone=mat(0x34383a),red=mat(0x4d1115),skin=mat(0xaaa8a0);
+scene.add(new THREE.HemisphereLight(0x7d8c9a,0x090b0b,1.0));
+const moon=new THREE.DirectionalLight(0x8c9eb2,1.0);moon.position.set(-15,25,10);scene.add(moon);
+const lamp=new THREE.PointLight(0xb8c6c9,2,22);lamp.position.set(0,5,0);scene.add(lamp);
+function box(w,h,d,m,x,y,z){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(180,180),groundMat);floor.rotation.x=-Math.PI/2;floor.position.y=-.1;floor.receiveShadow=true;scene.add(floor);
+// muddy path and stepping stones
+const path=box(7,.08,100,mat(0x161b1b),0,-.04,-25);
+for(let i=0;i<38;i++){let x=(Math.random()-.5)*5,z=-i*2.5;let s=box(.6+Math.random()*.7,.09,.5,stone,x,.02,z);s.rotation.y=Math.random()}
+// village houses
+function house(x,z,rot=0){const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=rot;scene.add(g);
+let b=new THREE.Mesh(new THREE.BoxGeometry(6,3.2,5),wood);b.position.y=1.6;b.castShadow=true;g.add(b);
+let r1=new THREE.Mesh(new THREE.BoxGeometry(3.5,.25,6),roof);r1.position.set(-1.65,3.35,0);r1.rotation.z=-.35;g.add(r1);
+let r2=r1.clone();r2.position.x=1.65;r2.rotation.z=.35;g.add(r2);
+for(let j=-1;j<=1;j++){let win=new THREE.Mesh(new THREE.BoxGeometry(.8,1.1,.08),mat(0x020405));win.position.set(j*1.7,1.8,2.54);g.add(win);let frame=new THREE.Mesh(new THREE.BoxGeometry(.9,1.2,.12),stone);frame.position.copy(win.position);frame.position.z+=.04;g.add(frame)}
+let door=new THREE.Mesh(new THREE.BoxGeometry(1,2,.1),mat(0x080909));door.position.set(0,1,2.56);g.add(door);
+}
+house(-9,-8,.04);house(10,-17,-.08);house(-12,-31,.08);house(12,-42,-.12);house(-10,-55,.02);house(9,-68,.1);
+function torii(x,z){const redm=mat(0x351015);box(.55,6,.55,redm,x-3,3,z);box(.55,6,.55,redm,x+3,3,z);box(8,.5,.7,redm,x,6,z);box(9,.25,.85,redm,x,6.45,z)}
+torii(0,-76);
+// trees
+for(let i=0;i<85;i++){let x=(Math.random()-.5)*65,z=-Math.random()*100;if(Math.abs(x)<5)continue;let trunk=box(.35,3,.35,mat(0x101414),x,1.4,z);let crown=new THREE.Mesh(new THREE.ConeGeometry(2+Math.random()*2,7,5),mat(0x0b1414));crown.position.set(x,5,z);scene.add(crown)}
+// charms
+const charms=[];for(const [x,z] of [[-8,-13],[11,-38],[-9,-59]]){let group=new THREE.Group();group.position.set(x,.9,z);scene.add(group);let orb=new THREE.Mesh(new THREE.OctahedronGeometry(.35),new THREE.MeshStandardMaterial({color:0x9e252b,emissive:0x5b090d,emissiveIntensity:2}));group.add(orb);let glow=new THREE.PointLight(0xb51b22,1.8,7);group.add(glow);charms.push(group)}
+// shrine goal
+box(5,.4,4,stone,0,.2,-80);box(.25,3,.25,red,-1.8,1.7,-80);box(.25,3,.25,red,1.8,1.7,-80);box(4.5,.3,.5,red,0,3.2,-80);
+// monster: unsettling tall silhouette with pale face
+const monster=new THREE.Group();scene.add(monster);monster.position.set(0,0,-28);
+const black=mat(0x070809),pale=new THREE.MeshStandardMaterial({color:0xbab9ad,roughness:1});
+function sphere(r,m,x,y,z,sx=1,sy=1,sz=1){let o=new THREE.Mesh(new THREE.SphereGeometry(r,12,10),m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);monster.add(o);return o}
+sphere(.48,black,0,2.8,0,.7,1.7,.55);sphere(.34,pale,0,4.65,.02,.8,1.2,.55);
+for(let x of [-.14,.14])sphere(.055,mat(0x050505),x,4.72,.31,.8,.8,.5);
+for(let x of [-.6,.6]){let arm=box(.2,2.1,.22,black,x,2.8,0);arm.rotation.z=x<0?-.12:.12;let hand=sphere(.16,black,x,1.65,.02,.8,1.8,.8)}
+for(let x of [-.23,.23])box(.22,2.2,.25,black,x,1,0);
+monster.visible=false;
+let player={x:0,z:10};const keys={};let toastTimer=0;
+function say(t){let el=document.querySelector('#toast');el.textContent=t;el.style.opacity=1;toastTimer=2.2}
+function begin(){document.querySelector('#menu').style.display='none';document.querySelector('#hud').style.display='block';playing=true;camera.position.set(0,1.7,10);yaw=0;pitch=0;renderer.domElement.requestPointerLock?.();monster.visible=true}
+document.querySelector('#start').onclick=begin;
+document.querySelector('#how').onclick=()=>showModal('HOW TO PLAY','WASD to move. Move your mouse to look around. Find the three glowing charms hidden around the village. Press E near a charm. Avoid the figure in the fog. Reach the shrine after collecting all three.');
+document.querySelector('#credits').onclick=()=>showModal('CREDITS','A small browser horror prototype. Built with Three.js. The valley is fictional. Keep your volume comfortable and take breaks if the atmosphere gets too intense.');
+function showModal(t,p){document.querySelector('#modalTitle').textContent=t;document.querySelector('#modalText').textContent=p;document.querySelector('#modal').style.display='flex'}
+document.querySelector('#close').onclick=()=>document.querySelector('#modal').style.display='none';
+document.querySelector('#share').onclick=async()=>{let url=location.href;try{await navigator.clipboard.writeText(url);say('GAME LINK COPIED — SEND IT TO A FRIEND')}catch{prompt('Copy your game link:',url)}};
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyE'&&playing){for(let i=charms.length-1;i>=0;i--){if(charms[i]&&camera.position.distanceTo(charms[i].position)<3){scene.remove(charms[i]);charms[i]=null;got++;document.querySelector('#count').textContent=`CHARMS: ${got} / 3`;say('A WARDING CHARM FOUND.');break}}if(got===3&&camera.position.z< -72){win()}}});
+addEventListener('keyup',e=>keys[e.code]=false);
+document.addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer.domElement){yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;pitch=Math.max(-1.35,Math.min(1.35,pitch))}});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+function win(){playing=false;document.exitPointerLock?.();showModal('THE VALLEY RELEASES YOU','The shrine is quiet. For now. You found all three charms and escaped the village. Refresh to play again.')}
+function lose(){playing=false;document.exitPointerLock?.();showModal('IT FOUND YOU','The fog closes in. The valley keeps another visitor. Refresh to try again.')}
+function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04);let t=clock.elapsedTime;
+if(playing){let dir=new THREE.Vector3();if(keys.KeyW)dir.z-=1;if(keys.KeyS)dir.z+=1;if(keys.KeyA)dir.x-=1;if(keys.KeyD)dir.x+=1;dir.normalize().applyAxisAngle(new THREE.Vector3(0,1,0),yaw);camera.position.x+=dir.x*dt*5;camera.position.z+=dir.z*dt*5;camera.position.x=Math.max(-24,Math.min(24,camera.position.x));camera.position.z=Math.max(-83,Math.min(14,camera.position.z));camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
+charms.forEach(c=>{if(c)c.position.y=.9+Math.sin(t*2)*.15});
+let target=new THREE.Vector3(camera.position.x,0,camera.position.z-7);monster.position.lerp(target,dt*.12);monster.lookAt(camera.position.x,0,camera.position.z);monster.position.y=0;
+let distance=camera.position.distanceTo(monster.position);scareCooldown-=dt;if(distance<9&&scareCooldown<=0){say('YOU HEAR FOOTSTEPS IN THE FOG.');scareCooldown=5}if(distance<2.1)lose();
+if(camera.position.z<-72&&got<3&&Math.abs(camera.position.x)<5&&Math.abs(camera.position.z+80)<7)say('THE SHRINE IS SEALED. FIND ALL THREE CHARMS.');
+}
+if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)document.querySelector('#toast').style.opacity=0}
+renderer.render(scene,camera)}
+animate();
+</script></body></html>
